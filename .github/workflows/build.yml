@@ -1,4 +1,4 @@
-name: Build Sukka MRS
+name: Build Sukka MRS and SRS
 
 on:
   schedule:
@@ -46,9 +46,11 @@ jobs:
           fi
 
           tag="sukka-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" dist/{reject.mrs,reject.txt,NOTICE,LICENSE,SHA256SUMS} \
+          gh release create "$tag" dist/{reject.mrs,reject.srs,reject.txt,NOTICE,LICENSE,SHA256SUMS} \
             --target "$GITHUB_SHA" \
             --latest \
-            --title "Sukka MRS $(date -u +%F-%H%M) UTC" \
+            --title "Sukka MRS + SRS $(date -u +%F-%H%M) UTC" \
             --notes "Converted Sukka Reject Base domain rules. Source, license and checksums are attached."
-          echo "https://github.com/$GH_REPO/releases/latest/download/reject.mrs" >> "$GITHUB_STEP_SUMMARY"
+          for format in mrs srs; do
+            echo "- https://github.com/$GH_REPO/releases/latest/download/reject.$format" >> "$GITHUB_STEP_SUMMARY"
+          done

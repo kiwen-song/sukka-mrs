@@ -3,6 +3,9 @@ set -euo pipefail
 export LC_ALL=C
 version=v1.19.35
 digest=9380a643f794c115f4ac25ee6a78267e88992290222dea2b3e3523ae5e622ccb
+sing_version=1.14.9
+sing_digest=24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33
+sing_release=https://github.com/SagerNet/sing-box/releases/download
 source_url=https://ruleset-mirror.skk.moe/Clash/domainset/reject.txt
 release=https://github.com/MetaCubeX/mihomo/releases/download
 work=$(mktemp -d)
@@ -31,9 +34,35 @@ test "$(wc -l < "$work/expected")" -eq "$count"
 sort "$work/roundtrip.txt" > "$work/actual"
 cmp "$work/expected" "$work/actual"
 
+fetch "$sing_release/v$sing_version/sing-box-$sing_version-linux-amd64.tar.gz" "$work/sing-box.tar.gz"
+echo "$sing_digest  $work/sing-box.tar.gz" | sha256sum --check -
+tar -xzf "$work/sing-box.tar.gz" -C "$work" --strip-components=1 "sing-box-$sing_version-linux-amd64/sing-box"
+python3 - "$work" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+work = Path(sys.argv[1])
+domains, suffixes = [], []
+for entry in (work / 'expected').read_text().splitlines():
+    if entry.startswith('+.'):
+        suffixes.append(entry[2:])
+    else:
+        domains.append(entry)
+rule = {'domain': domains, 'domain_suffix': suffixes}
+(work / 'reject.json').write_text(json.dumps({'version': 3, 'rules': [rule]}))
+for action, source, output in [('compile', 'reject.json', 'reject.srs'),
+                               ('decompile', 'reject.srs', 'roundtrip.json')]:
+    subprocess.run(['./sing-box', 'rule-set', action, source, '-o', output], cwd=work, check=True)
+restored = json.loads((work / 'roundtrip.json').read_text())['rules']
+if len(restored) != 1 or {k: sorted(v) for k, v in restored[0].items()} != rule:
+    sys.exit('SRS round-trip mismatch')
+PY
+
 mkdir -p dist
-cp "$work/reject.txt" "$work/reject.mrs" dist/
+cp "$work/reject.txt" "$work/reject.mrs" "$work/reject.srs" dist/
 cp LICENSE dist/
-printf 'Sukka Ruleset — Reject Base\nSource: %s\nConverted with Mihomo %s\nDomains: %s\n' "$source_url" "$version" "$count" > dist/NOTICE
-(cd dist && sha256sum reject.mrs reject.txt LICENSE NOTICE > SHA256SUMS && sha256sum --check SHA256SUMS)
+printf 'Sukka Ruleset — Reject Base\nSource: %s\nConverted with Mihomo %s and sing-box %s\nDomains: %s\n' "$source_url" "$version" "$sing_version" "$count" > dist/NOTICE
+(cd dist && sha256sum reject.mrs reject.srs reject.txt LICENSE NOTICE > SHA256SUMS && sha256sum --check SHA256SUMS)
 echo "Verified $count domains"
